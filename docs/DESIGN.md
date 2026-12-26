@@ -11,11 +11,15 @@ ScreenSnap 是一个 **Windows 原生轻量离线截图工具**，设计目标�
 
 一句话概括：FastStone 的轻量原生形态 + ShareX 的任务流模型，去掉两者的重依赖与联网部分。
 
+### 屏幕录制
+
+[GIF 与 MP4 录制开发设计](RECORDING_DESIGN.md) 说明了采集、编码、保存与验证流程。R1 支持单屏区域 GIF 和无声 MP4，两种格式都可在录制前选择是否录入鼠标指针，默认开启。R2 的点击特效、跨屏和窗口录制，以及 R3 的可选音频仍在规划中。
+
 ### 明确不做（Non-Goals）
 
 - 任何上传/联网/分享（ShareX 的 `AfterUploadTasks` 整块砍掉）
 - OCR（PaddleOCR / ONNX Runtime，体积大头）
-- 录屏 / 音频 / 摄像头
+- 摄像头采集、直播和视频剪辑
 - Avalonia / SkiaSharp / .NET 运行时
 - 浏览器扩展、Steam、Microsoft Store、自动更新
 - 多语言（仅中英文），复杂滤镜/特效
@@ -31,7 +35,7 @@ ScreenSnap 是一个 **Windows 原生轻量离线截图工具**，设计目标�
 | 图形 | GDI + GDI+（`gdiplus.dll`） | 系统自带；截图用 GDI `BitBlt`，标注/编码用 GDI+ |
 | 编译器 | MinGW-w64（g++，win32-threads，SEH） | 本机可装，免费；同时保留 CMake 以兼容 MSVC |
 | 配置 | Windows INI API（`GetPrivateProfileString` 等） | 零第三方库，最小体积 |
-| 图标资源 | 复用 `E:\code\c#\ShareX` 的 `.ico` / `.svg` | 用户指定，见第 6 节 |
+| 图标资源 | 原创 SVG、多尺寸 ICO、工具 PNG | 编译期嵌入，见第 5 节 |
 | 打包 | 单 exe；可选 Inno Setup 生成安装器 | 默认免安装 |
 
 **链接库**（全部 Windows 系统库）：`gdiplus`、`gdi32`、`user32`、`comctl32`、`shell32`、`ole32`、`oleaut32`、`comdlg32`、`advapi32`。
@@ -59,7 +63,7 @@ ScreenSnap 是一个 **Windows 原生轻量离线截图工具**，设计目标�
 |---|---|---|
 | `Region` | 矩形区域选择（半透明遮罩 + 鼠标拖拽 + 尺寸提示） | P0 |
 | `Fullscreen` | 整个虚拟桌面 | P0 |
-| `ActiveWindow` | 当前活动窗口（含阴影/边框可选） | P0 |
+| `ActiveWindow` | 当前活动窗口（可选包含标题栏和边框，或仅客户区） | P0 |
 | `Monitor` | 指定显示器 | P0 |
 | `LastRegion` | 复用上次矩形区域 | P1 |
 | `Window` | 点击选择窗口 | P1 |
@@ -69,7 +73,7 @@ ScreenSnap 是一个 **Windows 原生轻量离线截图工具**，设计目标�
 
 ### 3.2 捕获后任务流（AfterCaptureTasks）
 
-核心设计：一个 `[Flags]` 位掩码，捕获完成后**按固定顺序**依次执行已启用的任务。对应 ShareX `Enums.cs` 的 `AfterCaptureTasks` 离线子集：
+每条快捷键规则独立持有一个 `[Flags]` 位掩码，捕获完成后**按固定顺序**依次执行已启用的任务。对应 ShareX `Enums.cs` 的 `AfterCaptureTasks` 离线子集：
 
 ```
 None                     = 0
@@ -83,11 +87,13 @@ PinToScreen              = 1 << 6   // 置顶贴屏
 SendImageToPrinter       = 1 << 7   // 打印
 ```
 
-默认任务流（对齐 ShareX `TaskSettings.cs` 默认值）：`CopyImageToClipboard | SaveImageToFile`（可选 `AnnotateImage`）。
+新增规则默认仅复制图像。绘图标注可作为独立输出，也可与其他输出组合。独立绘图跳过标注询问，按 Enter 复制并关闭，按 Esc 取消。组合输出可在标注前询问，完成后处理标注图，取消或关闭编辑器时终止整个任务。仅在用户选择“使用原图”或在标注前明确跳过时处理原图。复制图片与复制路径互斥，复制路径和资源管理器定位要求开启自动保存或另存为。关闭所有文件输出会同时清除这两项。
 
 执行顺序遵循 ShareX 语义：标注 → 剪贴板 → 保存 → 复制路径 → 资源管理器显示 → 贴屏/打印。任务之间传递的是同一份 `HBITMAP` / GDI+ `Bitmap` 与最终文件路径。
 
 ### 3.3 标注编辑器
+
+上排按选择、形状、绘制和编辑操作分组，右侧为取消与完成按钮，组合输出另有“使用原图”。窗口较窄时隐藏工具名称，鼠标悬停显示名称。下排可直接点选颜色和线宽，选中已有标注时同步显示其颜色与粗细。
 
 对标 ShareX 内置 GDI 标注编辑器（Lite 版沿用的 legacy editor）的核心工具集：
 
@@ -96,31 +102,42 @@ SendImageToPrinter       = 1 << 7   // 打印
 - 文字：单行文字标注
 - 操作：撤销 / 重做、选中移动/删除、清空
 - 输出：应用标注后回到任务流继续后续任务
-- 快捷键：Ctrl+Z / Ctrl+Y、Esc 取消、Enter 完成
+- 快捷键：Ctrl+Z / Ctrl+Y、Ctrl+C 复制当前绘图并继续编辑、Esc 取消、Enter 完成
 
-### 3.4 全局热键
+编辑器按窗口尺寸缓存缩放后的底图、已完成标注和拖动预览。画笔移动时刷新新增线段附近的区域，拖动图形时刷新新旧边界覆盖的区域。移动已有标注时按原有层次绘制，导出和复制仍使用原始分辨率。图片以外的空白区和工具栏使用箭头光标。
 
-`RegisterHotKey` 注册全局热键，映射 ShareX `HotkeyType` 的离线的子集：
+在 PowerShell 中设置 `$env:SCREENSNAP_BENCH_EDITOR='1'` 后执行 `.\build.bat test` 可测量绘图更新耗时。测试使用 3840×2160 合成底图和 1600×960 窗口，预置 40 个矩形后依次模拟画笔、矩形、移动和马赛克操作，每项 120 次。计时包括鼠标消息和同步重绘，不含初次打开、最终导出和屏幕刷新等待。
 
-| HotkeyType | 默认键 | 动作 |
+### 3.4 快捷键规则
+
+每条 `Shortcut` 包含按键、启用状态、截图方式、输出位掩码、标注询问、显示器标识与序号、窗口边框、文件目录、模板和格式。按键是入口，相同截图方式可配置多条规则。初始提供以下示例。
+
+| 快捷键 | 截图方式 | 输出 |
 |---|---|---|
-| `CaptureRegion` | `PrintScreen` | 区域截图 |
-| `CaptureFullscreen` | `Ctrl+PrintScreen` | 全屏截图 |
-| `CaptureActiveWindow` | `Alt+PrintScreen` | 活动窗口截图 |
-| `CaptureLastRegion` | `Shift+PrintScreen` | 上次区域截图 |
-| `OpenMainForm` | 自定义 | 呼出主窗口 |
+| `PrintScreen` | 矩形区域 | 剪贴板 |
+| `Ctrl+PrintScreen` | 矩形区域 | 剪贴板和文件 |
+| `Shift+PrintScreen` | 矩形区域 | 标注后复制 |
+| `Alt+PrintScreen` | 活动窗口 | 剪贴板 |
+| `Ctrl+Alt+T` | 矩形区域 | 置顶贴图 |
+| `Ctrl+Alt+F` | 全屏 | 剪贴板 |
+| `Ctrl+Alt+G` | 区域录制 | 循环 GIF |
+| `Ctrl+Alt+R` | 区域录制 | 无声 MP4 |
 
-热键可配置，冲突时提示。
+主列表将两个固定录制入口放在截图规则之后。新增和删除截图规则只改变显示位置，录制动作使用独立的热键 ID 与配置字段。选择任一录制入口可编辑启动键和共用的暂停、停止键。常规设置可载入默认方案，保存前允许撤销。
+
+启用的规则用 `RegisterHotKey` 注册。打开主窗口的热键单独保存在常规设置中，默认为 `Ctrl+Alt+S`。保存前检查重复组合键，保存后释放旧的注册并按新规则重新注册。无法注册的按键标出冲突，仍能通过菜单执行。
 
 ### 3.5 托盘与主窗口
 
-- 托盘图标（`Shell_NotifyIcon`）：左键呼出主菜单，右键菜单含截图方式、任务流设置、历史、语言、退出。
-- 主窗口：轻量单窗口，左侧动作列表 + 右侧任务流开关（对照 ShareX 主窗体风格，但更精简），不常驻占屏。
+- 托盘启用 `NIF_SHOWTIP`，悬停显示本地化应用名称。左键呼出主窗口，右键列出已启用的快捷键规则、语言、历史、主窗口和退出。
+- 主窗口左侧显示快捷键列表及输出摘要，右侧编辑当前规则。草稿与生效配置分离，切换条目时保留编辑，保存统一生效，撤销更改恢复上次保存的内容。双击列表或点“立即截图”可执行当前草稿。
+- 常规设置提供界面语言、打开主窗口的快捷键、启动时隐藏和通知开关。切换语言立即生效。
 - 单实例：`CreateMutex` 保证单实例，重复启动激活已有窗口。
 
 ### 3.6 历史记录
 
-- 每次保存到文件的截图追加一条记录到 `history.ini`（时间、路径、尺寸、格式）。
+- 截图与录制共享 `history.ini` 的时间、路径、尺寸、格式五个字段。一次读取和解析文件，按修改时间与大小复用缓存。写入时先写独立临时文件，再替换旧文件。失败时保留原列表，单独报告历史写入错误。
+- 历史窗口使用虚拟列表。GIF 显示首帧，MP4 显示播放图标，双击由系统打开。
 - 历史窗口列出记录，支持打开、在资源管理器显示、删除条目；缩略图按需加载。
 - 可选：定期清理 / 最大条数限制。
 
@@ -134,37 +151,26 @@ SendImageToPrinter       = 1 << 7   // 打印
 
 ## 4. 架构设计
 
-```
-ScreenSnap/
-├── main.cpp              // 入口、单实例、消息循环、初始化/清理
-├── app.h / app.cpp       // 全局状态、配置持有、任务流调度入口
-├── config.h / config.cpp // INI 读写、任务流位掩码、热键、路径模板序列化
-├── i18n.h / i18n.cpp     // 中英文字符串表、语言切换
-├── capture.h / capture.cpp
-│                         // 屏幕/窗口/区域捕获，DPI 与多显示器处理
-├── region_overlay.h/.cpp // 矩形选择透明遮罩窗口
-├── editor.h / editor.cpp // 标注编辑器窗口与 GDI+ 绘制、撤销栈
-├── tasks.h / tasks.cpp   // AfterCaptureTasks 流水线执行器
-│                         // 剪贴板/保存/路径/资源管理器/贴屏/打印
-├── hotkeys.h/.cpp        // RegisterHotKey 管理与分发
-├── tray.h/.cpp           // 托盘图标与菜单
-├── main_window.h/.cpp    // 主窗口（任务流配置界面）
-├── history.h/.cpp        // 历史记录读写与列表窗口
-├── util.h/.cpp           // 文件路径模板展开、GDI+ 编码、剪贴板 helper、DPI helper
-├── resource.h / resources.rc / .ico  // 图标等资源
-└── Makefile / CMakeLists.txt
-```
+| 模块 | 主要职责 |
+|---|---|
+| [程序入口](../src/main.cpp) 与 [应用状态](../src/app.cpp) | 单实例、消息循环、任务调度与退出 |
+| [配置](../src/config.cpp)、[历史](../src/history.cpp)、[语言](../src/i18n.cpp) | 持久化、历史缓存、中英文文案 |
+| [截图](../src/capture/) | 屏幕与窗口捕获、矩形选区、输出任务和贴图 |
+| [编辑器](../src/editor/) | 绘图、撤销和重做、工具栏和色板 |
+| [录制](../src/recording/) | 控制条、会话和计时、采集、编码及文件提交 |
+| [界面](../src/ui/) | 快捷键注册、主窗口、规则绘制、历史窗口和托盘 |
+| [通用工具](../src/util.cpp) | 路径模板、图像编码、剪贴板和 DPI 工具 |
 
 ### 核心数据流
 
 ```
 [全局热键 / 托盘 / 主窗口]
-        │  CaptureType + 当前配置
+        │  当前 Shortcut 的独立副本
         ▼
 [捕获引擎] ──► HBITMAP (GDI+ Bitmap)
         │
         ▼
-[任务流执行器 tasks_run(bitmap, config.after_capture_tasks)]
+[任务流执行器 run_after_capture(bitmap, owner, shortcut)]
         ├─ if AnnotateImage      ──► [标注编辑器] ──► 更新 bitmap
         ├─ if CopyImageToClipboard ──► 写 CF_DIB
         ├─ if SaveImageToFile    ──► 展开路径模板 ──► GDI+ 编码 PNG/JPG ──► 写文件 ──► 记入历史
@@ -177,115 +183,63 @@ ScreenSnap/
 
 ### 配置文件（config.ini）
 
+新配置以 UTF-16 保存，使用临时文件整体替换。未设置 `[Shortcuts] Count` 时使用默认规则，`Count=0` 表示主动清空列表。旧版固定快捷键和全局任务配置不迁移。
+
 ```ini
 [General]
-Language=auto                ; auto | zh-CN | en-US
-SaveFolder=%USERPROFILE%\Pictures\ScreenSnap
-FileNameFormat=Screenshot-%y%mo%d-%h%mi%s
-ImageFormat=png              ; png | jpg | bmp
-PlaySound=0
-
-[AfterCaptureTasks]
-AnnotateImage=0
-CopyImageToClipboard=1
-SaveImageToFile=1
-SaveImageToFileWithDialog=0
-CopyFilePathToClipboard=0
-ShowInExplorer=0
-PinToScreen=0
-SendImageToPrinter=0
-
-[Hotkeys]
-CaptureRegion=PrintScreen
-CaptureFullscreen=Ctrl+PrintScreen
-CaptureActiveWindow=Alt+PrintScreen
-CaptureLastRegion=Shift+PrintScreen
+Language=auto
+OpenMainWindow=Ctrl+Alt+S
+ShowBalloon=1
+StartHidden=0
 
 [History]
 MaxEntries=200
+
+[Shortcuts]
+Count=2
+
+[Shortcut1]
+Key=PrintScreen
+Enabled=1
+Capture=Region
+Tasks=2
+
+[Shortcut2]
+Key=Ctrl+PrintScreen
+Enabled=1
+Capture=Region
+Tasks=6
+SaveFolder=%USERPROFILE%\Pictures\ScreenSnap
+FileNameFormat=Screenshot-%y%mo%d-%h%mi%s
+ImageFormat=png
+AskBeforeAnnotate=0
+IncludeFrame=1
+Monitor=0
 ```
+
+`Tasks` 对应 3.2 节的位掩码。启用标注位后，`AskBeforeAnnotate=1` 表示先询问。`IncludeFrame=0` 用于只截取客户区，`Monitor` 为从零开始的显示器序号，仅用于展示。指定显示器截图按 `MonitorId` 匹配设备接口路径，找不到唯一设备时要求重选。首次框选后，将虚拟桌面物理坐标 `x,y,width,height` 保存到共享的 `[Capture] LastRegion`。
 
 路径/文件名模板变量（借鉴 ShareX）：`%y` `%mo` `%d` `%h` `%mi` `%s` `%USERPROFILE%` 等。
 
 ---
 
-## 5. 图标与资源复用
+## 5. 应用图标
 
-用户指定直接复用 `E:\code\c#\ShareX` 的图标资源。可用清单：
+ScreenSnap 使用「闪电取景」图标，深色圆角底上有白色取景框和荧光黄绿色闪电。`res/ScreenSnap.svg` 为主图，`res/ScreenSnap-small.svg` 用于 16、20、24 像素，采用纯色和加粗的取景框，便于在托盘中识别。
 
-### 主图标（.ico，直接用）
-
-| 文件 | 用途 |
-|---|---|
-| `ShareX/ShareX_Icon.ico`（41 KB） | 应用/主窗口图标（可改名 `ScreenSnap.ico`，可选重配色以去品牌化） |
-| `ShareX.HelpersLib/Resources/ShareX_Icon_White.ico`（31 KB） | 浅色/托盘变体 |
-| `ShareX/ShareX_File_Icon.ico`（32 KB） | 截图文件关联图标 |
-
-### 菜单/工具图标（SVG，需转为 16/20/24 px 的 PNG 或 ICO 后嵌入资源）
-
-从 `ShareX.Icons/Legacy/`（383 个）挑选截图工具相关图标：
-
-- 捕获：`app.region.svg`、`app.fullscreen.svg`、`app.window.svg`、`app.last-region.svg`、`app.scrolling-capture.svg`
-- 任务：`app.clipboard-image.svg`、`app.save.svg`、`app.save-as.svg`、`app.image-editor.svg`、`app.pin.svg`、`app.printer.svg`、`app.copy.svg`、`app.folder-open.svg`
-- 界面：`app.history.svg`、`app.settings.svg`、`app.exit.svg`、`app.language.svg`、`app.after-capture-tasks.svg`
-- 标注工具：`image-editor.*.svg`（矩形、椭圆、箭头、画笔、文字、高亮、模糊等）
-- 语言旗帜：`ShareX/Resources/Flags/` 下的 `cn.svg`、`tw.svg`、`us.svg`
-
-SVG → PNG/ICO 转换可用 Inkscape / rsvg-convert / ImageMagick（开发期工具，不进入成品）。最终图标编译进 `.rc` 资源段，运行时零外部文件依赖。
-
-### 许可证注意（重要）
-
-ShareX 全项目（含 `ShareX.Icons` 下所有 SVG/ICO）为 **GPLv3**（见 `E:\code\c#\ShareX\LICENSE.txt` 及各 `.cs` 头部 GPL v3 声明）。复用这些图标意味着：
-
-- ScreenSnap 作为衍生作品，若分发则应以 **GPLv3** 发布并保留原版权/许可声明；或
-- 仅内部自用不分发；或
-- 改用自绘图标以规避 GPL 传染。
-
-建议：ScreenSnap 采用 GPLv3 开源，并在 `res/` 下附图标来源与许可说明。若日后要闭源/商业分发，则需替换为自绘图标。
+`res/resources.rc` 将多尺寸 `res/ScreenSnap.ico` 作为 `IDI_APPICON` 嵌入程序。主窗口、历史窗口、编辑器和托盘共用该资源，安装程序使用同一份 ICO。图标导出步骤见 [资源说明](../res/ATTRIBUTION.md)。
 
 ---
 
-## 6. 目录结构（仓库）
+## 6. 目录结构
 
-```
-E:\code\c#\ScreenSnap\
-├── DESIGN.md             // 本文档
-├── README.md             // 简介、编译、使用
-├── LICENSE.txt           // GPLv3（复用 ShareX 图标）
-├── src/                  // 第 4 节所列 .cpp/.h
-├── res/                  // .ico、转换后的图标 PNG、resources.rc
-│   └── ATTRIBUTION.md    // 图标来源与许可
-├── Makefile              // MinGW-w64 构建
-├── CMakeLists.txt        // 可选，兼容 MSVC
-└── build.bat             // 一键编译脚本
-```
-
----
+参见 [README 目录索引](../README.md#仓库目录)。Windows 清单与资源脚本位于 `res/`，控件 ID 在 [resource.h](../src/resource.h) 中声明。应用代码以 `src/` 为公共头文件搜索目录，跨模块引用使用模块路径。
 
 ## 7. 构建与打包
 
-### 工具链准备
+[构建与测试](../README.md#构建与测试)列出了 MinGW 和 CMake 命令。若不希望修改全局 PATH，可在本地 `build/mingw-bin.txt` 第一行填写工具链的 bin 目录。显式指定的 `MINGW_BIN` 优先。
 
-```powershell
-winget install MSYS2.MSYS2
-# 在 MSYS2 UCRT64 中安装 mingw-w64-ucrt-x86_64-gcc
-pacman -S mingw-w64-ucrt-x86_64-gcc
-```
-
-### 编译
-
-```powershell
-cd E:\code\c#\ScreenSnap
-mingw32-make          # 或 build.bat
-```
-
-产出 `ScreenSnap.exe`（单文件，约 1~3 MB）。
-
-### 安装版（可选）
-
-沿用本机已装的 Inno Setup 6.7.3，写一份精简 `.iss` 把单个 exe + 图标 + LICENSE 打包，可控制在 1~2 MB。
-
----
+[Makefile](../Makefile) 将中间文件放在 `build/obj/`，保留带符号的 `build/ScreenSnap.exe`。发布时通过 objcopy 精简副本。[安装脚本](../packaging/ScreenSnap.iss) 直接使用 `dist/ScreenSnap.exe`，并包含许可证和图标来源说明。卸载保留用户配置、历史与截图。
 
 ## 8. 分阶段实施计划
 
@@ -299,11 +253,17 @@ mingw32-make          # 或 build.bat
 
 ---
 
+### 8.1 当前实现与验证范围
+
+- P0–P3 已有实现。捕获流程支持六种入口和八个捕获后任务。标注支持反向拖绘，最近 50 次编辑可撤销、重做，包括移动、改色、改粗细、删除和清空。
+- P4 已接入主窗口与托盘菜单图标，增加标注询问、窗口边框和启动选项。应用图标和工具 PNG 均为项目自绘资源，来源见 `res/ATTRIBUTION.md`。
+- `build.bat test` 在独立桌面创建窗口，使用临时 INI 和合成位图。覆盖中英文主窗口在 96 和 144 DPI 消息下的布局、热键输入、复制与停用规则、冲突校验、独立输出与配置回读、剪贴板 DIB 方向和行对齐、三种图片编码、同名避让、历史刷新与上限、编辑器操作、负坐标裁剪、取消和贴屏。绘图复制测试使用独立窗口站的剪贴板，不写入用户剪贴板。
+- 实机验收仍需检查不同缩放比例的多显示器之间拖动窗口与跨屏框选、真实前台窗口截图、系统热键冲突、另存为与打印对话框、安装和卸载。滚动长截图继续暂缓。
+
 ## 9. 风险与注意
 
 1. **DPI 与多显示器**：高分屏 + 混合缩放是最易出 bug 的地方，全程使用物理像素坐标并开启 Per-Monitor V2。
 2. **标注编辑器工作量最大**：GDI+ 手写绘图/撤销栈/命中测试是主要投入，建议 P2 单独迭代。
 3. **GDI+ 初始化**：`GdiplusStartup` 在入口调用一次，退出时 `GdiplusShutdown`。
 4. **剪贴板图像格式**：写 `CF_DIB`（兼容性最好），保存时全局内存 `GlobalAlloc/GLOBALMOVE` 正确释放。
-5. **GPLv3 合规**：复用 ShareX 图标须遵守 GPLv3，见第 5 节。
-6. **图标转换**：SVG 需开发期转位图；若暂时没有转换工具，P0/P1 可先用 `.ico` 直接作为主图标与托盘图标，菜单图标延后。
+5. **图标维护**：修改 SVG 后重新导出 ICO 和预览图，检查浅色和深色任务栏上的小尺寸辨识度。

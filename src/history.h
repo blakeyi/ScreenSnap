@@ -12,8 +12,8 @@ struct HistoryItem {
 };
 
 std::vector<HistoryItem> history_load();
-void history_save_all(const std::vector<HistoryItem>& items);
-void history_add(const std::wstring& path, int width, int height, const std::wstring& format, int max_entries);
+bool history_save_all(const std::vector<HistoryItem>& items);
+bool history_add(const std::wstring& path, int width, int height, const std::wstring& format, int max_entries);
 
 // History window UI (modeless singleton).
 void history_show_window(HWND owner);

@@ -21,11 +21,32 @@ std::wstring exe_dir() {
 std::wstring config_file_path() { return exe_dir() + L"\\config.ini"; }
 std::wstring history_file_path() { return exe_dir() + L"\\history.ini"; }
 
+bool write_snapshot(const std::wstring& path, const std::wstring& text) {
+    auto temp = path + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+    HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD bytes = (DWORD)(text.size() * sizeof(wchar_t)), written = 0;
+    bool ok = WriteFile(file, text.data(), bytes, &written, nullptr) && bytes == written;
+    CloseHandle(file);
+    if (ok && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return true;
+    DeleteFileW(temp.c_str());
+    return false;
+}
+
+std::wstring expand_env(const std::wstring& in) {
+    DWORD n = ExpandEnvironmentStringsW(in.c_str(), nullptr, 0);
+    if (!n || n > 32768) return in;
+    std::vector<wchar_t> buf(n);
+    DWORD count = ExpandEnvironmentStringsW(in.c_str(), buf.data(), n);
+    return count && count <= n ? std::wstring(buf.data()) : in;
+}
+
 bool ensure_directory(const std::wstring& path) {
     if (path.empty()) return false;
     if (PathIsDirectoryW(path.c_str())) return true;
     int r = SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
-    return r == ERROR_SUCCESS || r == ERROR_ALREADY_EXISTS || PathIsDirectoryW(path.c_str());
+    return r == ERROR_SUCCESS || PathIsDirectoryW(path.c_str());
 }
 
 std::wstring sanitize_filename(const std::wstring& name) {
@@ -67,13 +88,7 @@ std::wstring expand_filename_template(const std::wstring& fmt) {
         }
         out += fmt[i];
     }
-    // Expand environment variables such as %USERPROFILE% if user put them in template.
-    DWORD n = ExpandEnvironmentStringsW(out.c_str(), nullptr, 0);
-    if (n > 0 && n < 32768) {
-        std::vector<wchar_t> buf(n);
-        if (ExpandEnvironmentStringsW(out.c_str(), buf.data(), n)) out = buf.data();
-    }
-    return sanitize_filename(out);
+    return sanitize_filename(expand_env(out));
 }
 
 std::wstring make_unique_path(const std::wstring& dir, const std::wstring& base, const std::wstring& ext) {
@@ -111,6 +126,7 @@ bool save_bitmap(Gdiplus::Bitmap* bmp, const std::wstring& path, const std::wstr
     const wchar_t* mime = L"image/png";
     if (f == L"jpg" || f == L"jpeg") mime = L"image/jpeg";
     else if (f == L"bmp") mime = L"image/bmp";
+    else if (f != L"png") return false;
     if (!get_encoder_clsid(mime, clsid)) return false;
 
     size_t slash = path.find_last_of(L"\\/");
@@ -136,49 +152,51 @@ HBITMAP bitmap_to_hbitmap(Gdiplus::Bitmap* bmp, COLORREF bg) {
     return out;
 }
 
-bool copy_image_to_clipboard(HWND owner, Gdiplus::Bitmap* src) {
-    if (!src) return false;
-    int w = (int)src->GetWidth();
-    int h = (int)src->GetHeight();
-    if (w <= 0 || h <= 0) return false;
+HGLOBAL make_clipboard_dib(Gdiplus::Bitmap* src) {
+    if (!src) return nullptr;
+    int w = (int)src->GetWidth(), h = (int)src->GetHeight();
+    if (w <= 0 || h <= 0) return nullptr;
 
     // Flatten onto white 24bpp so viewers ignoring alpha never render a black image.
     Gdiplus::Bitmap flat(w, h, PixelFormat24bppRGB);
     {
         Gdiplus::Graphics g(&flat);
         g.Clear(Gdiplus::Color(255, 255, 255));
-        g.DrawImage(src, 0, 0, w, h);
+        if (g.DrawImage(src, 0, 0, w, h) != Gdiplus::Ok) return nullptr;
     }
     Gdiplus::BitmapData data{};
     Gdiplus::Rect rc(0, 0, w, h);
-    if (flat.LockBits(&rc, Gdiplus::ImageLockModeRead, PixelFormat24bppRGB, &data) != Gdiplus::Ok) return false;
+    if (flat.LockBits(&rc, Gdiplus::ImageLockModeRead, PixelFormat24bppRGB, &data) != Gdiplus::Ok) return nullptr;
 
-    DWORD headerSize = sizeof(BITMAPINFOHEADER);
-    DWORD imageSize = (DWORD)data.Stride * h;
-    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, headerSize + imageSize);
-    if (!hMem) {
-        flat.UnlockBits(&data);
-        return false;
-    }
-    BYTE* p = static_cast<BYTE*>(GlobalLock(hMem));
-    if (p) {
-        BITMAPINFOHEADER bih{};
-        bih.biSize = headerSize;
-        bih.biWidth = w;
-        bih.biHeight = h;
-        bih.biPlanes = 1;
-        bih.biBitCount = 24;
-        bih.biCompression = BI_RGB;
-        bih.biSizeImage = imageSize;
-        memcpy(p, &bih, sizeof(bih));
-        for (int row = 0; row < h; ++row) {
-            memcpy(p + headerSize + (size_t)row * data.Stride,
-                   static_cast<BYTE*>(data.Scan0) + (size_t)row * data.Stride, data.Stride);
+    const size_t stride = (size_t(w) * 3 + 3) & ~size_t(3);
+    BITMAPINFOHEADER header{};
+    header.biSize = sizeof(header);
+    header.biWidth = w;
+    header.biHeight = h; // Positive height means bottom-up in CF_DIB.
+    header.biPlanes = 1;
+    header.biBitCount = 24;
+    header.biCompression = BI_RGB;
+    header.biSizeImage = DWORD(stride * h);
+    HGLOBAL mem = GlobalAlloc(GHND, sizeof(header) + stride * h);
+    auto dst = mem ? static_cast<BYTE*>(GlobalLock(mem)) : nullptr;
+    if (dst) {
+        memcpy(dst, &header, sizeof(header));
+        for (int y = 0; y < h; ++y) {
+            memcpy(dst + sizeof(header) + (h - 1 - y) * stride,
+                   static_cast<BYTE*>(data.Scan0) + ptrdiff_t(y) * data.Stride, size_t(w) * 3);
         }
-        GlobalUnlock(hMem);
+        GlobalUnlock(mem);
+    } else if (mem) {
+        GlobalFree(mem);
+        mem = nullptr;
     }
     flat.UnlockBits(&data);
+    return mem;
+}
 
+bool copy_image_to_clipboard(HWND owner, Gdiplus::Bitmap* src) {
+    HGLOBAL hMem = make_clipboard_dib(src);
+    if (!hMem) return false;
     if (!OpenClipboard(owner)) {
         GlobalFree(hMem);
         return false;
@@ -221,21 +239,16 @@ std::unique_ptr<Gdiplus::Bitmap> load_png_resource(int res_id) {
     void* ptr = LockResource(hData);
     if (!ptr || !size) return nullptr;
 
-    HGLOBAL hCopy = GlobalAlloc(GMEM_MOVEABLE, size);
-    if (!hCopy) return nullptr;
-    void* dst = GlobalLock(hCopy);
-    memcpy(dst, ptr, size);
-    GlobalUnlock(hCopy);
-
-    IStream* stream = nullptr;
-    if (CreateStreamOnHGlobal(hCopy, TRUE, &stream) != S_OK || !stream) {
-        GlobalFree(hCopy);
-        return nullptr;
+    IStream* stream = SHCreateMemStream(static_cast<const BYTE*>(ptr), size);
+    if (!stream) return nullptr;
+    std::unique_ptr<Gdiplus::Bitmap> result;
+    {
+        Gdiplus::Bitmap image(stream);
+        if (image.GetLastStatus() == Gdiplus::Ok)
+            result.reset(image.Clone(0, 0, (INT)image.GetWidth(), (INT)image.GetHeight(), PixelFormat32bppPARGB));
     }
-    auto bmp = std::make_unique<Gdiplus::Bitmap>(stream);
     stream->Release();
-    if (bmp->GetLastStatus() != Gdiplus::Ok) return nullptr;
-    return bmp;
+    return result;
 }
 
 std::unique_ptr<Gdiplus::Bitmap> hbitmap_to_bitmap(HBITMAP hbmp) {
@@ -258,14 +271,13 @@ RECT window_frame_rect(HWND hwnd) {
     return rc;
 }
 
-void open_in_explorer(const std::wstring& file_path) {
-    if (file_path.empty()) return;
-    if (PathFileExistsW(file_path.c_str())) {
-        std::wstring params = L"/select,\"" + file_path + L"\"";
-        ShellExecuteW(nullptr, nullptr, L"explorer.exe", params.c_str(), nullptr, SW_SHOWNORMAL);
-    } else {
-        ShellExecuteW(nullptr, L"open", file_path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    }
+bool open_in_explorer(const std::wstring& file_path) {
+    if (file_path.empty()) return false;
+    PIDLIST_ABSOLUTE item = nullptr;
+    if (FAILED(SHParseDisplayName(file_path.c_str(), nullptr, &item, 0, nullptr))) return false;
+    HRESULT result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+    CoTaskMemFree(item);
+    return SUCCEEDED(result);
 }
 
 void open_file(const std::wstring& file_path) {

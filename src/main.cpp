@@ -4,12 +4,13 @@
 #include <objbase.h>
 #include <string>
 #include "app.h"
+#include "recording/recording_ui.h"
 #include "util.h"
 #include "i18n.h"
 #include "config.h"
-#include "main_window.h"
-#include "tray.h"
-#include "hotkeys.h"
+#include "ui/main_window.h"
+#include "ui/tray.h"
+#include "ui/hotkeys.h"
 #include "resource.h"
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
@@ -47,30 +48,35 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     g_app.ini_path = config_file_path();
     load_config(g_app.cfg, g_app.ini_path);
     i18n_init(g_app.cfg.language);
-    ensure_directory(g_app.cfg.save_folder);
 
-    g_app.hIcon = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE);
+    // Load the small, pixel-aligned artwork directly for tray and caption icons.
+    g_app.hIcon = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
+                                   GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
 
     int rc = 0;
     if (!main_window_create(hInst)) {
         rc = 2;
     } else {
         tray_add(g_app.main_hwnd);
-        app_apply_hotkeys(false);
+        app_apply_hotkeys();
+        recording::check_recovery();
 
         bool silent = wcsstr(GetCommandLineW(), L"-silent") != nullptr;
-        if (!silent && !g_app.cfg.start_hidden) {
+        if (!g_app.tray_added || (!silent && !g_app.cfg.start_hidden)) {
             app_show_main_window();
         }
 
         MSG msg{};
-        while (GetMessageW(&msg, nullptr, 0, 0)) {
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            if (msg.message == WM_KEYDOWN && msg.wParam == VK_TAB &&
+                IsChild(g_app.main_hwnd, msg.hwnd) && IsDialogMessageW(g_app.main_hwnd, &msg)) continue;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
         rc = (int)msg.wParam;
     }
 
+    recording::shutdown();
     hotkeys_release(g_app.main_hwnd);
     tray_remove();
     if (g_app.hIcon) DestroyIcon(g_app.hIcon);

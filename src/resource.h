@@ -22,16 +22,7 @@
 #define IDR_PNG_LANGUAGE    218
 #define IDR_PNG_CAMERA      219
 
-#define IDM_TRAY_REGION        1001
-#define IDM_TRAY_FULLSCREEN    1002
-#define IDM_TRAY_ACTIVEWIN     1003
-#define IDM_TRAY_LASTREGION    1004
-#define IDM_TRAY_PICKWIN       1005
-#define IDM_TRAY_MONITOR_FIRST 1050
-#define IDM_TRAY_MONITOR_LAST  1065
-
-#define IDM_TASK_FIRST         1020
-#define IDM_TASK_LAST          (IDM_TASK_FIRST + 7)
+#define IDM_RUN_FIRST          5000
 
 #define IDM_LANG_AUTO          1030
 #define IDM_LANG_ZH            1031
@@ -41,41 +32,33 @@
 #define IDM_TRAY_MAIN          1036
 #define IDM_TRAY_EXIT          1037
 
-#define IDC_BTN_REGION         2001
-#define IDC_BTN_FULLSCREEN     2002
-#define IDC_BTN_ACTIVEWIN      2003
-#define IDC_BTN_LASTREGION     2004
-#define IDC_BTN_PICKWIN        2005
+#define IDC_RULES              2001
+#define IDC_ADD                2002
+#define IDC_DUPLICATE          2003
+#define IDC_REMOVE             2004
+#define IDC_RULE_KEY           2005
 #define IDC_MONITOR_COMBO      2006
-#define IDC_BTN_MONITOR        2007
-
+#define IDC_MODE               2007
+#define IDC_ENABLED            2008
+#define IDC_ASK_ANNOTATE       2009
 #define IDC_TASK_FIRST         2010
-
+#define IDC_EXPLORE            2016
+#define IDC_SETTINGS           2017
+#define IDC_MAIN_KEY           2018
+#define IDC_RUN                2019
 #define IDC_LANG_COMBO         2020
 #define IDC_SAVE_EDIT          2021
 #define IDC_BROWSE_BTN         2022
 #define IDC_FMT_EDIT           2023
 #define IDC_FORMAT_COMBO       2024
-
-#define IDC_HK_BASE            2030
+#define IDC_REVERT             2025
+#define IDC_COPY_PATH          2026
 #define IDC_HK_APPLY           2035
-
 #define IDC_BTN_HISTORY        2040
-#define IDC_BTN_HIDE           2041
 #define IDC_BTN_EXIT           2042
-
-#define IDC_GRP_CAPTURE        2045
-#define IDC_GRP_TASKS          2046
-#define IDC_GRP_SETTINGS       2047
-#define IDC_GRP_HOTKEYS        2048
-#define IDC_LBL_LANG           2049
-#define IDC_LBL_FOLDER         2050
-#define IDC_LBL_NAME           2051
-#define IDC_LBL_FORMAT         2052
-#define IDC_LBL_HOTKEY_HINT    2053
 #define IDC_LBL_BALLOON        2054
-#define IDC_HK_LBL_BASE        2055
-#define IDC_LBL_INFO           2064
+#define IDC_INCLUDE_FRAME      2061
+#define IDC_START_HIDDEN       2062
 
 #define IDC_HIST_LIST          3001
 #define IDC_HIST_PREVIEW       3002
@@ -92,3 +75,30 @@
 #define WM_APP_START_CAPTURE   (WM_APP + 2)
 #define WM_APP_HOTKEYS_CHANGED (WM_APP + 3)
 #define WM_APP_HISTORY_CHANGED (WM_APP + 4)
+
+#define IDM_REC_GIF 6100
+#define IDM_REC_MP4 6101
+#define IDM_REC_PAUSE 6102
+#define IDM_REC_STOP 6103
+#define IDM_REC_DISCARD 6104
+#define IDM_REC_OPEN 6105
+#define IDM_REC_LOCATE 6106
+#define IDD_RECORDING 6200
+#define IDD_REC_BAR 6202
+#define IDC_REC_CURSOR 6210
+#define IDC_REC_PAUSE_KEY 6220
+#define IDC_REC_STOP_KEY 6221
+#define IDC_REC_OPTIONS 6222
+#define IDC_SHORTCUT_DEFAULTS 6224
+#define IDC_REC_GFPS 6225
+#define IDC_REC_MFPS 6226
+#define IDC_REC_DELAY 6227
+#define IDC_REC_HW 6228
+#define IDC_REC_WIDTH 6229
+#define IDC_REC_SIZE 6230
+#define IDC_REC_TIME 6231
+#define IDC_REC_NOW 6232
+#define IDC_REC_REVEAL 6233
+#define IDC_REC_AGAIN 6234
+#define IDC_REC_COUNTDOWN 6235
+#define IDC_REC_LABEL 6240

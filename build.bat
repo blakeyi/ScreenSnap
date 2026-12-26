@@ -1,22 +1,22 @@
 @echo off
 setlocal
-set "ROOT=%~dp0"
-cd /d "%ROOT%"
-
-if defined MINGW_BIN if exist "%MINGW_BIN%\g++.exe" set "PATH=%MINGW_BIN%;%PATH%"
-if exist "C:\mingw64\bin\g++.exe" set "PATH=C:\mingw64\bin;%PATH%"
-
-if /i "%~1"=="clean" (
-    if exist "ScreenSnap.exe" del /f /q "ScreenSnap.exe"
-    if exist "resources.o" del /f /q "resources.o"
-    exit /b 0
+cd /d "%~dp0" || exit /b 1
+if not defined MINGW_BIN if exist "build\mingw-bin.txt" set /p "MINGW_BIN="<"build\mingw-bin.txt"
+if defined MINGW_BIN set "PATH=%MINGW_BIN%;%PATH%"
+for %%T in (mingw32-make g++ windres) do (
+    where %%T.exe >nul 2>&1 || (
+        echo [ScreenSnap] %%T.exe missing. Set MINGW_BIN or add MinGW-w64 to PATH.
+        exit /b 1
+    )
 )
+if /i "%~1"=="package" goto package
+mingw32-make -j4 -f Makefile %*
+exit /b %errorlevel%
 
-where mingw32-make >nul 2>&1
-if errorlevel 1 (
-    echo [ScreenSnap] mingw32-make not found. Set MINGW_BIN or install MinGW-w64 to C:\mingw64.
-    exit /b 1
-)
-
-mingw32-make -f Makefile %*
+:package
+mingw32-make -j4 -f Makefile release || exit /b 1
+if not defined ISCC if exist "build\inno\ISCC.exe" set "ISCC=%CD%\build\inno\ISCC.exe"
+if not defined ISCC if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if not defined ISCC set "ISCC=ISCC.exe"
+"%ISCC%" /Qp packaging\ScreenSnap.iss
 exit /b %errorlevel%

@@ -1,0 +1,31 @@
+# Local builds, packages and design drafts
+/build/
+/dist/
+/local/
+/out/
+/cmake-build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/cmake_install.cmake
+*.exe
+*.o
+*.obj
+*.pdb
+*.ilk
+*.res
+
+# Portable settings, local history and unfinished recordings
+config.ini
+history.ini
+config.ini.*
+history.ini.*
+.ScreenSnap-*.part.*
+
+# Local editor and OS metadata
+/.vs/
+/.idea/
+/.vscode/
+*.user
+Thumbs.db
+Desktop.ini
+.DS_Store

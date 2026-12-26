@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>ScreenSnap E</title>
+  <rect x=".25" y=".25" width="15.5" height="15.5" rx="3.75" fill="#171c2b" stroke="#8793ac" stroke-width=".5"/>
+  <path d="M5.5 3H3V5.5 M10.5 3H13V5.5 M5.5 13H3V10.5 M10.5 13H13V10.5" fill="none" stroke="#fff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M10 2 8.8 7H11.6L6 14 7.2 9H4.4Z" fill="#caff28"/>
+</svg>

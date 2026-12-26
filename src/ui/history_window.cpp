@@ -6,19 +6,33 @@
 #include <commctrl.h>
 #include <gdiplus.h>
 #include <shlwapi.h>
+#include <algorithm>
 
 static HWND g_hist = nullptr;
 static HWND g_list = nullptr;
 static std::vector<HistoryItem> g_items;
 static std::unique_ptr<Gdiplus::Bitmap> g_preview;
 static std::wstring g_preview_path;
+static bool g_video = false;
 static HFONT g_font = nullptr;
 static const wchar_t* kHistClass = L"ScreenSnap.HistoryWindow";
 
-#define IDC_H_LBL_PREVIEW 3010
+static int history_dpi = 96;
+static int px(int n) { return MulDiv(n, history_dpi, 96); }
+
+static void set_history_dpi(HWND hwnd, int dpi) {
+    history_dpi = dpi;
+    HFONT old = g_font;
+    g_font = CreateFontW(-px(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
+    for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+        SendMessageW(child, WM_SETFONT, (WPARAM)g_font, TRUE);
+    if (old) DeleteObject(old);
+}
 
 static void load_preview_for_selection() {
     int sel = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
+    g_video = sel >= 0 && sel < (int)g_items.size() && g_items[sel].format == L"mp4";
     if (sel < 0 || sel >= (int)g_items.size()) {
         g_preview.reset();
         g_preview_path.clear();
@@ -29,31 +43,28 @@ static void load_preview_for_selection() {
     if (path == g_preview_path) return;
     g_preview_path = path;
     g_preview.reset();
-    if (PathFileExistsW(path.c_str())) {
+    if (!g_video && PathFileExistsW(path.c_str())) {
         auto b = std::make_unique<Gdiplus::Bitmap>(path.c_str());
-        if (b->GetLastStatus() == Gdiplus::Ok) g_preview = std::move(b);
+        if (b->GetLastStatus() == Gdiplus::Ok && b->GetWidth() && b->GetHeight()) {
+            // Render a bounded preview to release the source file before another save.
+            float scale = std::min({1.f, 768.f / b->GetWidth(), 1200.f / b->GetHeight()});
+            int w = std::max(1, int(b->GetWidth() * scale)), h = std::max(1, int(b->GetHeight() * scale));
+            g_preview = std::make_unique<Gdiplus::Bitmap>(w, h, PixelFormat32bppARGB);
+            Gdiplus::Graphics graphics(g_preview.get());
+            graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+            graphics.DrawImage(b.get(), 0, 0, w, h);
+        }
     }
     InvalidateRect(g_hist, nullptr, FALSE);
 }
 
-static void populate_list() {
-    g_items = history_load();
-    ListView_DeleteAllItems(g_list);
+static void populate_list(const std::vector<HistoryItem>* saved = nullptr) {
+    g_video = false;
+    g_items = saved ? *saved : history_load();
     int count = (int)g_items.size();
-    for (int i = 0; i < count; ++i) {
-        const auto& it = g_items[i];
-        LVITEMW lvi{};
-        lvi.mask = LVIF_TEXT;
-        lvi.iItem = i;
-        lvi.pszText = (LPWSTR)it.time.c_str();
-        ListView_InsertItem(g_list, &lvi);
-        ListView_SetItemText(g_list, i, 1, (LPWSTR)it.path.c_str());
-        std::wstring sizeStr = std::to_wstring(it.width) + L"x" + std::to_wstring(it.height);
-        ListView_SetItemText(g_list, i, 2, (LPWSTR)sizeStr.c_str());
-        std::wstring fmt = it.format;
-        for (auto& c : fmt) c = (wchar_t)towupper(c);
-        ListView_SetItemText(g_list, i, 3, (LPWSTR)fmt.c_str());
-    }
+    ListView_SetItemState(g_list, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+    ListView_SetItemCount(g_list, count);
+    InvalidateRect(g_list,nullptr,FALSE);
     g_preview.reset();
     g_preview_path.clear();
     if (count > 0) {
@@ -66,7 +77,7 @@ static void populate_list() {
 static void update_preview_rect(HWND hwnd, RECT& out) {
     RECT rc{};
     GetClientRect(hwnd, &rc);
-    out = { rc.right - 268, 12, rc.right - 14, rc.bottom - 76 };
+    out = { rc.right - px(268), px(12), rc.right - px(14), rc.bottom - px(76) };
 }
 
 static void draw_preview(HWND hwnd) {
@@ -84,7 +95,12 @@ static void draw_preview(HWND hwnd) {
         g.Clear(Gdiplus::Color(255, 245, 246, 247));
         Gdiplus::Pen border(Gdiplus::Color(255, 200, 204, 210));
         g.DrawRectangle(&border, 0, 0, bw - 1, bh - 1);
-        if (g_preview) {
+        if (g_video) {
+            int cx = bw / 2, cy = bh / 2, r = px(22);
+            Gdiplus::SolidBrush play(Gdiplus::Color(20,99,203));
+            Gdiplus::Point pts[] = {{cx-r/2,cy-r},{cx-r/2,cy+r},{cx+r,cy}};
+            g.FillPolygon(&play, pts, 3);
+        } else if (g_preview) {
             float iw = g_preview->GetWidth(), ih = g_preview->GetHeight();
             float s = std::min((bw - 16.0f) / iw, (bh - 40.0f) / ih);
             if (s > 1.0f) s = 1.0f;
@@ -118,10 +134,9 @@ static void explore_selected() {
 static LRESULT CALLBACK hist_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_CREATE: {
-        g_font = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
+        set_history_dpi(hwnd, GetDpiForWindow(hwnd));
         g_list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
-            WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+            WS_CHILD | WS_VISIBLE | LVS_OWNERDATA | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
             12, 12, 800, 450, hwnd, (HMENU)IDC_HIST_LIST, GetModuleHandleW(nullptr), nullptr);
         ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_GRIDLINES);
         SendMessageW(g_list, WM_SETFONT, (WPARAM)g_font, TRUE);
@@ -131,7 +146,7 @@ static LRESULT CALLBACK hist_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         for (int i = 0; i < 4; ++i) {
             LVCOLUMNW lvc{};
             lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
-            lvc.cx = cols[i].w;
+            lvc.cx = px(cols[i].w);
             lvc.iSubItem = i;
             wcsncpy_s(cap, tr(cols[i].s), _TRUNCATE);
             lvc.pszText = cap;
@@ -152,20 +167,33 @@ static LRESULT CALLBACK hist_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         mkBtn(tr(S::BtnClose), IDC_HIST_CLOSE);
         return 0;
     }
+    case WM_GETMINMAXINFO:
+        reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {px(800), px(320)};
+        return 0;
+    case WM_DPICHANGED: {
+        set_history_dpi(hwnd, HIWORD(wp));
+        RECT r = *reinterpret_cast<RECT*>(lp);
+        SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
     case WM_SIZE: {
+        if (wp == SIZE_MINIMIZED) return 0;
         int w = LOWORD(lp), h = HIWORD(lp);
-        MoveWindow(g_list, 12, 12, w - 296, h - 74, TRUE);
-        RECT lblRc = { w - 262, 16, w - 18, 38 };
-        // Bottom row of buttons.
-        int bw = 120, gap = 12, x = 12, y = h - 50;
-        int ids[6] = { IDC_HIST_OPEN, IDC_HIST_EXPLORER, IDC_HIST_COPYPATH, IDC_HIST_DELETE, IDC_HIST_CLEAR, IDC_HIST_CLOSE };
-        for (int i = 0; i < 6; ++i) {
-            int bwi = (i == 1) ? 140 : (i == 2 ? 110 : bw);
-            MoveWindow(GetDlgItem(hwnd, ids[i]), x, y, bwi, 32, TRUE);
-            x += bwi + gap;
+        int listWidth = w - px(296);
+        MoveWindow(g_list, px(12), px(12), listWidth, h - px(74), TRUE);
+        ListView_SetColumnWidth(g_list, 0, px(155));
+        ListView_SetColumnWidth(g_list, 1, std::max(px(140), listWidth - px(358)));
+        ListView_SetColumnWidth(g_list, 2, px(95));
+        ListView_SetColumnWidth(g_list, 3, px(80));
+        int x = px(12), y = h - px(50);
+        int ids[] = { IDC_HIST_OPEN, IDC_HIST_EXPLORER, IDC_HIST_COPYPATH, IDC_HIST_DELETE, IDC_HIST_CLEAR };
+        for (int i = 0; i < 5; ++i) {
+            int bw = px(i == 1 ? 132 : 110);
+            MoveWindow(GetDlgItem(hwnd, ids[i]), x, y, bw, px(32), TRUE);
+            x += bw + px(12);
         }
-        MoveWindow(GetDlgItem(hwnd, IDC_HIST_CLOSE), w - 118, y, 106, 32, TRUE);
-        (void)lblRc;
+        MoveWindow(GetDlgItem(hwnd, IDC_HIST_CLOSE), w - px(118), y, px(106), px(32), TRUE);
+        InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
     }
     case WM_PAINT:
@@ -181,7 +209,21 @@ static LRESULT CALLBACK hist_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_NOTIFY: {
         LPNMHDR hdr = reinterpret_cast<LPNMHDR>(lp);
         if (hdr && hdr->hwndFrom == g_list) {
-            if (hdr->code == LVN_ITEMCHANGED) {
+            if (hdr->code == LVN_GETDISPINFOW) {
+                auto& cell = reinterpret_cast<NMLVDISPINFOW*>(lp)->item;
+                if ((cell.mask & LVIF_TEXT) && cell.iItem >= 0 && cell.iItem < (int)g_items.size()) {
+                    const auto& item = g_items[cell.iItem];
+                    std::wstring value;
+                    if (cell.iSubItem == 0) value = item.time;
+                    if (cell.iSubItem == 1) value = item.path;
+                    if (cell.iSubItem == 2) value = std::to_wstring(item.width)+L"x"+std::to_wstring(item.height);
+                    if (cell.iSubItem == 3) {
+                        value = item.format;
+                        for (auto& c : value) c = (wchar_t)towupper(c);
+                    }
+                    lstrcpynW(cell.pszText,value.c_str(),cell.cchTextMax);
+                }
+            } else if (hdr->code == LVN_ITEMCHANGED) {
                 auto* lvn = reinterpret_cast<LPNMLISTVIEW>(lp);
                 if ((lvn->uNewState & LVIS_SELECTED) != (lvn->uOldState & LVIS_SELECTED)) load_preview_for_selection();
             } else if (hdr->code == NM_DBLCLK) {
@@ -202,18 +244,18 @@ static LRESULT CALLBACK hist_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case IDC_HIST_DELETE: {
             int i = selected_index();
             if (i >= 0) {
-                g_items.erase(g_items.begin() + i);
-                history_save_all(g_items);
-                populate_list();
+                auto updated = g_items;
+                updated.erase(updated.begin() + i);
+                if (history_save_all(updated)) populate_list(&updated);
+                else MessageBoxW(hwnd,tr(S::HistoryWriteError),tr(S::AppTitle),MB_OK|MB_ICONWARNING);
             }
             return 0;
         }
         case IDC_HIST_CLEAR:
             if (!g_items.empty() && MessageBoxW(hwnd, tr(S::ConfirmClearBody), tr(S::ConfirmClearTitle),
                                                 MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                g_items.clear();
-                history_save_all(g_items);
-                populate_list();
+                if (history_save_all({})) populate_list();
+                else MessageBoxW(hwnd,tr(S::HistoryWriteError),tr(S::AppTitle),MB_OK|MB_ICONWARNING);
             }
             return 0;
         case IDC_HIST_CLOSE:
@@ -254,13 +296,21 @@ void history_show_window(HWND owner) {
         wc.hInstance = GetModuleHandleW(nullptr);
         wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
         wc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APPICON));
+        wc.hIconSm = g_app.hIcon;
         wc.lpszClassName = kHistClass;
         RegisterClassExW(&wc);
         reg = true;
     }
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &monitor);
+    RECT area = monitor.rcWork;
+    int dpi = GetDpiForWindow(owner);
+    int w = std::min<int>(MulDiv(1080, dpi, 96), area.right - area.left);
+    int h = std::min<int>(MulDiv(560, dpi, 96), area.bottom - area.top);
     HWND hwnd = CreateWindowExW(0, kHistClass, tr(S::HistoryTitle),
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                                CW_USEDEFAULT, CW_USEDEFAULT, 1080, 560,
+                                (area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2, w, h,
                                 owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hwnd) return;
     g_hist = hwnd;

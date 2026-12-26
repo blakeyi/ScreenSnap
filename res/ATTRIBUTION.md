@@ -1,16 +1,19 @@
-# 图标与资源来源说明（Attribution）
+# ScreenSnap 图标
 
-本目录下以下资源复用自 **ShareX** 项目（仓库路径 `E:\code\c#\ShareX`）：
+![ScreenSnap 主图标](ScreenSnap.png)
 
-- `ScreenSnap.ico` — 复制自 `ShareX/ShareX_Icon.ico`，作为 ScreenSnap 的应用/托盘图标。
-- `icons/*.png` — 参考 ShareX 图标语义，用 Python Pillow 自绘生成的 16×16 工具小图标（早期 SVG 转位图工具不可用时的替代产物）。
+- `ScreenSnap.svg` 为项目原创的「闪电取景」图标，`ScreenSnap-small.svg` 为 16、20、24 像素单独绘制。
+- `ScreenSnap.ico` 包含 16、20、24、28、32、36、40、48、64、96、128 和 256 像素的透明图标。`ScreenSnap.png` 是 256 像素预览。
+- `icons/*.png` 是仓库已有的 16×16 自绘工具图标。
 
-## 许可证
+这些资源随项目按 GPLv3 发布，许可文本见 `LICENSE.txt`。历史版本的主图标来自 ShareX Team / Jaex（https://github.com/ShareX/ShareX），现已替换。
 
-ShareX 全项目及 `ShareX` 目录内图标资源采用 **GNU General Public License v3 (GPLv3)**。
-由于复用了 ShareX 图标，ScreenSnap 整体按 **GPLv3** 分发与授权，完整许可证文本见项目根目录 `LICENSE.txt`。
+## 重新导出
 
-- 原项目：https://github.com/ShareX/ShareX
-- 原始版权：ShareX Team / Jaex
+日常构建直接使用仓库中的 ICO。修改 SVG 后，在项目根目录执行以下命令重新导出并编译。
 
-如果后续希望闭源或商业分发，请替换 `ScreenSnap.ico` 为完全自绘的原创图标。
+```powershell
+npm.cmd install --prefix build/icon-tools --no-save --ignore-scripts @resvg/resvg-js@2.6.2
+node tools/build-icon.cjs
+.\build.bat package
+```

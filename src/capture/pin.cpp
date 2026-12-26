@@ -61,6 +61,10 @@ static LRESULT CALLBACK pin_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
+    case WM_TIMER:
+        KillTimer(hwnd, 1);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
     case WM_PAINT:
         pin_paint(hwnd, st);
         return 0;
@@ -161,6 +165,7 @@ void create_pin_window(Gdiplus::Bitmap* src, int index) {
                                 WS_POPUP, x, y, w, h, nullptr, nullptr,
                                 GetModuleHandleW(nullptr), st);
     if (hwnd) {
+        SetTimer(hwnd, 1, 3500, nullptr);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         UpdateWindow(hwnd);
     } else {

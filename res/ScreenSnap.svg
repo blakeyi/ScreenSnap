@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>ScreenSnap E</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".45" y2="1">
+      <stop stop-color="#414b60"/><stop offset=".55" stop-color="#202738"/><stop offset="1" stop-color="#101421"/>
+    </linearGradient>
+    <linearGradient id="flash" x1=".25" y1=".12" x2=".87" y2=".95">
+      <stop stop-color="#f4ff71"/><stop offset=".57" stop-color="#caff27"/><stop offset="1" stop-color="#66ee67"/>
+    </linearGradient>
+  </defs>
+  <rect x="7" y="7" width="242" height="242" rx="60" fill="url(#tile)" stroke="#8694ae" stroke-width="3"/>
+  <path d="M87 51H63Q51 51 51 63V87 M169 51H193Q205 51 205 63V87 M87 205H63Q51 205 51 193V169 M169 205H193Q205 205 205 193V169" fill="none" stroke="#f6fbff" stroke-width="19" stroke-linecap="round"/>
+  <path d="M144 41Q151 34 150 46L138 111H176Q188 111 180 121L110 215Q103 224 105 211L118 145H79Q68 145 75 135Z" fill="url(#flash)"/>
+</svg>

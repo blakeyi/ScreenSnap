@@ -8,6 +8,9 @@
 std::wstring exe_dir();
 std::wstring config_file_path();
 std::wstring history_file_path();
+bool write_snapshot(const std::wstring& path, const std::wstring& text);
+std::wstring expand_env(const std::wstring& in);
+HGLOBAL make_clipboard_dib(Gdiplus::Bitmap* src);
 bool ensure_directory(const std::wstring& path);
 std::wstring sanitize_filename(const std::wstring& name);
 std::wstring expand_filename_template(const std::wstring& fmt);
@@ -23,6 +26,6 @@ std::unique_ptr<Gdiplus::Bitmap> hbitmap_to_bitmap(HBITMAP hbmp);
 HICON create_icon_from_bitmap32(Gdiplus::Bitmap* bmp);
 
 RECT window_frame_rect(HWND hwnd);
-void open_in_explorer(const std::wstring& file_path);
+bool open_in_explorer(const std::wstring& file_path);
 void open_file(const std::wstring& file_path);
 std::wstring trim_copy(const std::wstring& s);
