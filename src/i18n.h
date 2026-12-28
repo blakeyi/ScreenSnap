@@ -32,7 +32,7 @@ enum class S {
     PinHint,
     FolderDialogTitle,
     LblShowBalloon,
-    Options, AskAnnotate, AskAnnotatePrompt, IncludeFrame, StartHidden, CaptureSelected,
+    Options, AskAnnotate, AskAnnotatePrompt, IncludeFrame, StartHidden, AutoStart, AutoStartError, CaptureSelected,
     Rules,
     Add,
     EditRule,

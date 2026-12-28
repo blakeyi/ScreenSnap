@@ -581,6 +581,37 @@ static void test_main(HWND hwnd) {
     CHECK(SendDlgItemMessageW(hwnd, IDC_RULES, LB_GETCOUNT, 0, 0) == 9);
     click(IDC_SETTINGS);
     CHECK(visible(IDC_MAIN_KEY) && !visible(IDC_MODE));
+    CHECK(visible(IDC_AUTOSTART));
+    auto initialStartup = IsDlgButtonChecked(hwnd, IDC_AUTOSTART);
+    click(IDC_AUTOSTART);
+    CHECK(IsDlgButtonChecked(hwnd, IDC_AUTOSTART) != initialStartup && visible(IDC_REVERT));
+    click(IDC_REVERT);
+    CHECK(IsDlgButtonChecked(hwnd, IDC_AUTOSTART) == initialStartup);
+    // Redirect HKCU so saving never changes the user's startup entries.
+    std::wstring sandbox = L"Software\\ScreenSnapTest-" + std::to_wstring(GetCurrentProcessId());
+    HKEY root;
+    DWORD disposition;
+    CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, sandbox.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS,
+                          nullptr, &root, &disposition) == ERROR_SUCCESS);
+    CHECK(disposition == REG_CREATED_NEW_KEY);
+    CHECK(RegOverridePredefKey(HKEY_CURRENT_USER, root) == ERROR_SUCCESS);
+    click(IDC_AUTOSTART);
+    click(IDC_REVERT);
+    CHECK(!IsDlgButtonChecked(hwnd, IDC_AUTOSTART));
+    click(IDC_AUTOSTART);
+    click(IDC_HK_APPLY);
+    constexpr auto runKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    wchar_t command[MAX_PATH + 2], exe[MAX_PATH];
+    DWORD bytes = sizeof(command);
+    CHECK(RegGetValueW(root, runKey, L"ScreenSnap", RRF_RT_REG_SZ, nullptr, command, &bytes) == ERROR_SUCCESS);
+    CHECK(GetModuleFileNameW(nullptr, exe, MAX_PATH));
+    CHECK(command == L"\"" + std::wstring(exe) + L"\"");
+    click(IDC_AUTOSTART);
+    click(IDC_HK_APPLY);
+    CHECK(RegGetValueW(root, runKey, L"ScreenSnap", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_FILE_NOT_FOUND);
+    CHECK(RegOverridePredefKey(HKEY_CURRENT_USER, nullptr) == ERROR_SUCCESS);
+    RegCloseKey(root);
+    CHECK(RegDeleteTreeW(HKEY_CURRENT_USER, sandbox.c_str()) == ERROR_SUCCESS);
     click(IDC_START_HIDDEN);
     click(IDC_HK_APPLY);
     CHECK(g_app.cfg.start_hidden);

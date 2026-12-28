@@ -58,6 +58,7 @@
 #define IDC_BTN_EXIT           2042
 #define IDC_LBL_BALLOON        2054
 #define IDC_INCLUDE_FRAME      2061
+#define IDC_AUTOSTART          2063
 #define IDC_START_HIDDEN       2062
 
 #define IDC_HIST_LIST          3001

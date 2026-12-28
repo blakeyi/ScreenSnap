@@ -26,6 +26,47 @@ namespace {
 
 using namespace shortcuts;
 View view;
+
+constexpr wchar_t runKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+std::wstring startup_command() {
+    wchar_t path[MAX_PATH];
+    DWORD length = GetModuleFileNameW(nullptr, path, _countof(path));
+    if (!length || length >= _countof(path)) return {};
+    return L"\"" + std::wstring(path) + L"\"";
+}
+
+LSTATUS read_startup(bool& enabled) {
+    enabled = false;
+    wchar_t value[1024];
+    DWORD bytes = sizeof(value);
+    auto result = RegGetValueW(HKEY_CURRENT_USER, runKey, L"ScreenSnap", RRF_RT_REG_SZ,
+                               nullptr, value, &bytes);
+    if (result == ERROR_FILE_NOT_FOUND) return ERROR_SUCCESS;
+    if (result != ERROR_SUCCESS) return result;
+    auto command = startup_command();
+    if (command.empty()) return ERROR_BAD_PATHNAME;
+    enabled = _wcsicmp(value, command.c_str()) == 0;
+    return ERROR_SUCCESS;
+}
+
+void load_startup() {
+    read_startup(view.auto_start);
+    view.saved_auto_start = view.auto_start;
+}
+
+bool set_auto_start(bool enable) {
+    if (!enable) {
+        bool current;
+        if (read_startup(current) != ERROR_SUCCESS) return false;
+        return !current || RegDeleteKeyValueW(HKEY_CURRENT_USER, runKey, L"ScreenSnap") == ERROR_SUCCESS;
+    }
+    auto command = startup_command();
+    return !command.empty() && command.size() <= 260 &&
+           RegSetKeyValueW(HKEY_CURRENT_USER, runKey, L"ScreenSnap", REG_SZ, command.c_str(),
+                           (DWORD)((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
 struct Control {
     HWND handle;
     int x, y, w, h;
@@ -254,7 +295,8 @@ void create_controls(HWND hwnd) {
 
     combo(IDC_LANG_COMBO, 560, 77, 300);
     SetWindowSubclass(button(IDC_MAIN_KEY, 560, 137, 200, 37), key_proc, 1, 0);
-    check(IDC_START_HIDDEN, 368, 252, 500);
+    check(IDC_AUTOSTART, 368, 252, 270);
+    check(IDC_START_HIDDEN, 650, 252, 304);
     check(IDC_LBL_BALLOON, 368, 297, 500);
     button(IDC_BTN_EXIT, 367, 509, 144, 30);
     button(IDC_SHORTCUT_DEFAULTS, 368, 359, 210, 37);
@@ -310,6 +352,7 @@ void update_visibility(HWND hwnd) {
             break;
         case IDC_LANG_COMBO:
         case IDC_LBL_BALLOON:
+        case IDC_AUTOSTART:
         case IDC_START_HIDDEN:
         case IDC_MAIN_KEY:
         case IDC_BTN_EXIT:
@@ -380,6 +423,7 @@ void sync(HWND hwnd) {
     SetDlgItemTextW(hwnd, IDC_MAIN_KEY, key_name(view.draft.main_key).c_str());
     CheckDlgButton(hwnd, IDC_LBL_BALLOON, view.draft.show_balloon);
     CheckDlgButton(hwnd, IDC_START_HIDDEN, view.draft.start_hidden);
+    CheckDlgButton(hwnd, IDC_AUTOSTART, view.auto_start);
     select_item(hwnd, IDC_LANG_COMBO, (int)g_app.cfg.language);
     update_visibility(hwnd);
     view.syncing = false;
@@ -468,8 +512,13 @@ bool save(HWND hwnd) {
         return false;
     }
     view.draft = g_app.cfg = cfg;
-    view.dirty = false;
     app_apply_hotkeys();
+    if (view.auto_start != view.saved_auto_start && !set_auto_start(view.auto_start)) {
+        feedback(hwnd, tr(S::AutoStartError), true);
+        return false;
+    }
+    view.saved_auto_start = view.auto_start;
+    view.dirty = false;
     sync(hwnd);
     std::wstring msg;
     for (int id : g_app.failed_keys) {
@@ -575,6 +624,7 @@ void command(HWND hwnd, int id, int code) {
         else
             view.selected = std::clamp(view.selected, 0, std::max(0, (int)g_app.cfg.shortcuts.size() - 1));
         view.draft = g_app.cfg;
+        load_startup();
         view.dirty = false;
         feedback(hwnd, L"");
         sync(hwnd);
@@ -591,6 +641,10 @@ void command(HWND hwnd, int id, int code) {
         return;
     case IDC_LANG_COMBO:
         if (code == CBN_SELCHANGE) app_set_language((Lang)selection(hwnd, id));
+        return;
+    case IDC_AUTOSTART:
+        view.auto_start = IsDlgButtonChecked(hwnd, id) == BST_CHECKED;
+        changed(hwnd);
         return;
     case IDC_LBL_BALLOON:
     case IDC_START_HIDDEN:
@@ -691,6 +745,7 @@ LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CREATE:
         resolve_monitor_numbers(g_app.cfg,enum_monitors());
         view.draft = g_app.cfg;
+        load_startup();
         view.selected = 0;
         create_controls(hwnd);
         layout_main(hwnd, GetDpiForWindow(hwnd));
@@ -850,6 +905,7 @@ void main_window_refresh_texts(HWND hwnd) {
                   {IDC_BTN_EXIT, S::BtnExit},
                   {IDC_INCLUDE_FRAME, S::Frame},
                   {IDC_LBL_BALLOON, S::LblShowBalloon},
+                  {IDC_AUTOSTART, S::AutoStart},
                   {IDC_START_HIDDEN, S::StartHidden}};
     for (auto item : labels)
         SetDlgItemTextW(hwnd, item.id, tr(item.label));

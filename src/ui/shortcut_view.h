@@ -25,6 +25,8 @@ struct View {
     int selected = 0;
     bool settings = false;
     bool dirty = false;
+    bool auto_start = false;
+    bool saved_auto_start = false;
     bool syncing = false;
     HWND recording = nullptr;
     std::wstring feedback;

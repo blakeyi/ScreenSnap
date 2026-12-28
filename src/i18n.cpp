@@ -108,6 +108,8 @@ static const Entry kTable[] = {
     /* AskAnnotatePrompt */ { L"要先标注截图吗？选“否”使用原图，选“取消”终止本次截图。", L"Annotate this capture? No uses the original. Cancel stops all outputs." },
     /* IncludeFrame */ { L"窗口截图包含标题栏和边框", L"Include window title and borders" },
     /* StartHidden */ { L"启动时隐藏到托盘", L"Start in the tray" },
+    /* AutoStart */ { L"开机自启动", L"Start with Windows" },
+    /* AutoStartError */ { L"其他设置已保存，无法更新开机自启动。", L"Other settings saved. Could not update Windows startup." },
     /* CaptureSelected */ { L"截图", L"Capture" },
     /* Rules */ { L"快捷键", L"Shortcuts" },
     /* Add */ { L"新增", L"Add" },
