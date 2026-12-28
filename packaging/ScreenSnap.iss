@@ -2,6 +2,8 @@
 AppId=ScreenSnap
 AppName=ScreenSnap
 AppVersion=1.0
+AppPublisher=blakeyi
+AppPublisherURL=https://github.com/blakeyi/ScreenSnap
 DefaultDirName={localappdata}\Programs\ScreenSnap
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -21,17 +23,36 @@ Source: "..\dist\ScreenSnap.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE.txt"; DestDir: "{app}"
 Source: "..\res\ATTRIBUTION.md"; DestDir: "{app}"
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "autostart"; Description: "Start ScreenSnap with Windows"; GroupDescription: "Startup:"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ScreenSnap"; ValueData: """{app}\ScreenSnap.exe"""; Tasks: autostart
+
 [Icons]
 Name: "{autoprograms}\ScreenSnap"; Filename: "{app}\ScreenSnap.exe"
+Name: "{autodesktop}\ScreenSnap"; Filename: "{app}\ScreenSnap.exe"; Tasks: desktopicon
 
 [Code]
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+procedure RemoveStartupEntry;
 var
   Command, RunKey: String;
 begin
   RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
-  if (CurUninstallStep = usUninstall) and
-     RegQueryStringValue(HKCU, RunKey, 'ScreenSnap', Command) and
+  if RegQueryStringValue(HKCU, RunKey, 'ScreenSnap', Command) and
      (CompareText(Command, ExpandConstant('"{app}\ScreenSnap.exe"')) = 0) then
     RegDeleteValue(HKCU, RunKey, 'ScreenSnap');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and not WizardIsTaskSelected('autostart') then
+    RemoveStartupEntry;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    RemoveStartupEntry;
 end;
