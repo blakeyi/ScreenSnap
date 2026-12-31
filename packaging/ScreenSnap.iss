@@ -28,7 +28,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "Start ScreenSnap with Windows"; GroupDescription: "Startup:"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ScreenSnap"; ValueData: """{app}\ScreenSnap.exe"""; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ScreenSnap"; ValueData: """{app}\ScreenSnap.exe"" -silent"; Tasks: autostart
 
 [Icons]
 Name: "{autoprograms}\ScreenSnap"; Filename: "{app}\ScreenSnap.exe"
@@ -37,11 +37,13 @@ Name: "{autodesktop}\ScreenSnap"; Filename: "{app}\ScreenSnap.exe"; Tasks: deskt
 [Code]
 procedure RemoveStartupEntry;
 var
-  Command, RunKey: String;
+  Command, RunKey, ExePath: String;
 begin
   RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ExePath := ExpandConstant('"{app}\ScreenSnap.exe"');
   if RegQueryStringValue(HKCU, RunKey, 'ScreenSnap', Command) and
-     (CompareText(Command, ExpandConstant('"{app}\ScreenSnap.exe"')) = 0) then
+     ((CompareText(Command, ExePath) = 0) or
+      (CompareText(Command, ExePath + ' -silent') = 0)) then
     RegDeleteValue(HKCU, RunKey, 'ScreenSnap');
 end;
 
